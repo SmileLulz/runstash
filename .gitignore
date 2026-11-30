@@ -1,0 +1,62 @@
+# Build outputs
+/bin/
+/build/
+/dist/
+/out/
+/release/
+/runstash
+/runstash.exe
+
+# Go build and test artifacts
+*.test
+*.out
+*.prof
+*.coverprofile
+coverage.out
+coverage.html
+coverage/
+
+# Go dependencies and caches
+/vendor/
+/.cache/
+
+# Packaging build directories
+/packaging/arch/src/
+/packaging/arch/pkg/
+
+# Distribution packages
+*.deb
+*.rpm
+*.pkg.tar
+*.pkg.tar.*
+*.src.tar.*
+*.sig
+
+# Archives
+*.tar.gz
+*.tar.xz
+*.zip
+*.tgz
+
+# Generated manual pages
+/man/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.tmp
+*.log
