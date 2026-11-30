@@ -71,8 +71,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.27.x'
           cache: true
+
+      - name: Show Go version
+        run: go version
 
       - name: Build static binaries
         env:
@@ -127,8 +130,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.27.x'
           cache: true
+
+      - name: Show Go version
+        run: go version
 
       - name: Build binary
         env:
@@ -219,8 +225,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: '1.27.x'
           cache: true
+
+      - name: Show Go version
+        run: go version
 
       - name: Build binary
         env:
@@ -341,11 +350,11 @@ jobs:
         with:
           path: src
 
-      - name: Build in Arch Linux ARM container
+      - name: Build in ARM Arch container
         run: |
           docker run --rm \
             --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE/src:/build" \
+            -v "$PWD/src:/build" \
             -w /build \
             menci/archlinuxarm:base-devel \
             bash -c '
@@ -360,12 +369,28 @@ jobs:
 
               chown -R builder:builder /build
 
-              su builder -c "cd /build && ./build.sh arch"
+              su builder -c "PKGEXT=.pkg.tar.zst ./build.sh arch"
             '
 
-      - name: Restore workspace ownership
+      - name: Reclaim ownership
         run: |
           sudo chown -R "$(id -u):$(id -g)" src
+
+      - name: Verify package output
+        shell: bash
+        run: |
+          echo "Generated Arch packages:"
+          find src/dist -maxdepth 1 -type f -print
+
+          package="$(find src/dist -maxdepth 1 \
+            -type f -name '*.pkg.tar.zst' -print -quit)"
+
+          if [[ -z "$package" ]]; then
+            echo "::error::No .pkg.tar.zst package was generated."
+            exit 1
+          fi
+
+          echo "Package found: $package"
 
       - name: Upload Arch ARM package
         uses: actions/upload-artifact@v7

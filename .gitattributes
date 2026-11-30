@@ -1,0 +1,20 @@
+# Default text handling
+* text=auto
+
+# Go source must always use LF
+*.go text eol=lf
+
+# Unix scripts and CI configuration
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Project configuration and documentation
+*.toml text eol=lf
+*.mod text eol=lf
+*.sum text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# Windows batch scripts
+*.bat text eol=crlf
