@@ -38,7 +38,7 @@ func Path() (string, error) {
 	return filepath.Join(dir, configFileName), nil
 }
 
-// Default returns the default configuration for the current user.
+// Default returns the default configuration for the current user
 func Default() (*Config, error) {
 	path, err := Path()
 	if err != nil {
@@ -119,18 +119,47 @@ func Load() (*Config, string, error) {
 	return cfg, path, nil
 }
 
-// Ensure creates config.toml with default settings if it does not exist.
-// Existing files are left untouched, including malformed files.
+// Ensure creates Runstash's configuration file and scripts directory
+// if they do not already exist.
+//
+// Existing configuration files are never overwritten.
+// The configured scripts directory is created even when the
+// configuration file already exists.
 func Ensure() (string, error) {
 	path, err := Path()
 	if err != nil {
 		return "", err
 	}
 
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return path, err
+	if _, err := os.Stat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return path, fmt.Errorf(
+				"inspect config %q: %w",
+				path,
+				err,
+			)
+		}
+
+		cfg, err := Default()
+		if err != nil {
+			return path, err
+		}
+
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return path, fmt.Errorf(
+				"create config directory: %w",
+				err,
+			)
+		}
+
+		if err := writeDefaultConfig(path, cfg); err != nil {
+			if !errors.Is(err, os.ErrExist) {
+				return path, fmt.Errorf(
+					"create config: %w",
+					err,
+				)
+			}
+		}
 	}
 
 	cfg, _, err := Load()
@@ -138,16 +167,28 @@ func Ensure() (string, error) {
 		return path, err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return path, fmt.Errorf("create config directory: %w", err)
+	if err := os.MkdirAll(cfg.ScriptsFolder, 0o700); err != nil {
+		return path, fmt.Errorf(
+			"create scripts directory %q: %w",
+			cfg.ScriptsFolder,
+			err,
+		)
 	}
 
-	if err := writeDefaultConfig(path, cfg); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return path, nil
-		}
+	info, err := os.Stat(cfg.ScriptsFolder)
+	if err != nil {
+		return path, fmt.Errorf(
+			"inspect scripts directory %q: %w",
+			cfg.ScriptsFolder,
+			err,
+		)
+	}
 
-		return path, fmt.Errorf("create config: %w", err)
+	if !info.IsDir() {
+		return path, fmt.Errorf(
+			"scripts path %q is not a directory",
+			cfg.ScriptsFolder,
+		)
 	}
 
 	return path, nil

@@ -80,6 +80,10 @@ func TestLoadReturnsDefaultsWhenConfigIsMissing(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("Load() should not create config; stat error = %v", err)
 	}
+
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Fatalf("Load() should not create scripts directory; stat error = %v", err)
+	}
 }
 
 func TestEnsureCreatesDefaultConfig(t *testing.T) {
@@ -116,6 +120,43 @@ func TestEnsureCreatesDefaultConfig(t *testing.T) {
 
 	if cfg.ScriptsFolder != want {
 		t.Fatalf("ScriptsFolder = %q, want %q", cfg.ScriptsFolder, want)
+	}
+
+	info, err := os.Stat(cfg.ScriptsFolder)
+	if err != nil {
+		t.Fatalf("scripts directory was not created: %v", err)
+	}
+
+	if !info.IsDir() {
+		t.Fatalf("scripts path %q is not a directory", cfg.ScriptsFolder)
+	}
+}
+
+func TestEnsureCreatesDefaultScriptsDirectory(t *testing.T) {
+	configDir, _ := setupConfigEnvironment(t)
+
+	if _, err := Ensure(); err != nil {
+		t.Fatalf("Ensure() error = %v", err)
+	}
+
+	cfg, _, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	want := filepath.Join(configDir, scriptsDirName)
+
+	if cfg.ScriptsFolder != want {
+		t.Fatalf("ScriptsFolder = %q, want %q", cfg.ScriptsFolder, want)
+	}
+
+	info, err := os.Stat(want)
+	if err != nil {
+		t.Fatalf("scripts directory was not created: %v", err)
+	}
+
+	if !info.IsDir() {
+		t.Fatalf("%q is not a directory", want)
 	}
 }
 
@@ -241,7 +282,7 @@ func TestLoadRejectsUnsupportedTildeExpansion(t *testing.T) {
 }
 
 func TestEnsureDoesNotOverwriteExistingConfig(t *testing.T) {
-	_, path := setupConfigEnvironment(t)
+	configDir, path := setupConfigEnvironment(t)
 
 	contents := "scripts_folder = \"custom\"\n"
 	writeTestConfig(t, path, contents)
@@ -261,5 +302,81 @@ func TestEnsureDoesNotOverwriteExistingConfig(t *testing.T) {
 			data,
 			contents,
 		)
+	}
+
+	customDir := filepath.Join(configDir, "custom")
+
+	info, err := os.Stat(customDir)
+	if err != nil {
+		t.Fatalf("custom scripts directory was not created: %v", err)
+	}
+
+	if !info.IsDir() {
+		t.Fatalf("%q is not a directory", customDir)
+	}
+}
+
+func TestEnsureCreatesCustomScriptsDirectory(t *testing.T) {
+	_, path := setupConfigEnvironment(t)
+
+	customDir := filepath.Join(
+		t.TempDir(),
+		"custom",
+		"nested",
+		"scripts",
+	)
+
+	writeTestConfig(t, path, "scripts_folder = "+strconv.Quote(customDir)+"\n")
+
+	if _, err := Ensure(); err != nil {
+		t.Fatalf("Ensure() error = %v", err)
+	}
+
+	info, err := os.Stat(customDir)
+	if err != nil {
+		t.Fatalf("custom scripts directory was not created: %v", err)
+	}
+
+	if !info.IsDir() {
+		t.Fatalf("%q is not a directory", customDir)
+	}
+}
+
+func TestEnsureRecreatesMissingScriptsDirectory(t *testing.T) {
+	_, path := setupConfigEnvironment(t)
+
+	customDir := filepath.Join(t.TempDir(), "custom-scripts")
+
+	contents := "scripts_folder = " + strconv.Quote(customDir) + "\n"
+	writeTestConfig(t, path, contents)
+
+	if _, err := Ensure(); err != nil {
+		t.Fatalf("first Ensure() error = %v", err)
+	}
+
+	if err := os.RemoveAll(customDir); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Ensure(); err != nil {
+		t.Fatalf("second Ensure() error = %v", err)
+	}
+
+	info, err := os.Stat(customDir)
+	if err != nil {
+		t.Fatalf("scripts directory was not recreated: %v", err)
+	}
+
+	if !info.IsDir() {
+		t.Fatalf("%q is not a directory", customDir)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(data) != contents {
+		t.Fatalf("Ensure() modified existing config: got %q, want %q", data, contents)
 	}
 }

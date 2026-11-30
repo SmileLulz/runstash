@@ -1,10 +1,14 @@
 package cmd
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
+
+	"github.com/SmileLulz/runstash/src/config"
 )
 
-// NewRootCommand creates the root Runstash command.
+// NewRootCommand creates the root Runstash command
 func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "runstash <path-component> [path-component ...] [-- script-args...]",
@@ -50,7 +54,11 @@ Examples:
 	return root
 }
 
-// Execute executes the root command.
+// Execute initializes Runstash and executes the root command
 func Execute() error {
+	if _, err := config.Ensure(); err != nil {
+		return fmt.Errorf("initialize Runstash: %w", err)
+	}
+
 	return NewRootCommand().Execute()
 }

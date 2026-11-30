@@ -13,7 +13,7 @@ import (
 	"github.com/SmileLulz/runstash/src/runner"
 )
 
-// runScript is the default root command action.
+// runScript is the default root command action
 func runScript(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return cmd.Help()
@@ -25,10 +25,6 @@ func runScript(cmd *cobra.Command, args []string) error {
 	)
 	if err != nil {
 		return err
-	}
-
-	if _, err := config.Ensure(); err != nil {
-		return fmt.Errorf("initialize configuration: %w", err)
 	}
 
 	cfg, _, err := config.Load()

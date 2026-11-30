@@ -271,7 +271,7 @@ Configuration locations:
 - `~/.config/runstash/config.toml` on Linux, macOS, and Termux by default.
 - `%APPDATA%\runstash\config.toml` on Windows.
 
-On the first script invocation, Runstash creates a default configuration file if one does not already exist.
+On the first Runstash invocation, Runstash creates a default configuration file and scripts directory if they do not already exist. This also happens when using help, version, and other commands.
 
 The default scripts directory is:
 
