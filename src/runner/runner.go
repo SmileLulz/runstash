@@ -139,6 +139,10 @@ func (r *Runner) ResolveIn(folderPath, scriptName string) (string, error) {
 
 // Run resolves and executes a script using its relative path.
 func (r *Runner) Run(ctx context.Context, scriptPath string, args ...string) error {
+	if ctx == nil {
+		return fmt.Errorf("execution context must not be nil")
+	}
+
 	path, err := r.Resolve(scriptPath)
 	if err != nil {
 		return err
@@ -149,6 +153,10 @@ func (r *Runner) Run(ctx context.Context, scriptPath string, args ...string) err
 
 // RunIn resolves and executes a script inside a relative directory path.
 func (r *Runner) RunIn(ctx context.Context, folderPath string, scriptName string, args ...string) error {
+	if ctx == nil {
+		return fmt.Errorf("execution context must not be nil")
+	}
+
 	path, err := r.ResolveIn(folderPath, scriptName)
 	if err != nil {
 		return err

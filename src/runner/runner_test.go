@@ -377,9 +377,36 @@ func TestRunRejectsNilContext(t *testing.T) {
 	dir := t.TempDir()
 	r := newTestRunner(t, dir)
 
-	err := r.Run(nil, "backup")
-	if err == nil || !strings.Contains(err.Error(), "context") {
-		t.Fatalf("Run() error = %v, want nil context error", err)
+	tests := []struct {
+		name string
+		run  func() error
+	}{
+		{
+			name: "root script",
+			run: func() error {
+				return r.Run(nil, "backup")
+			},
+		},
+		{
+			name: "nested script",
+			run: func() error {
+				return r.RunIn(nil, "git/linux", "backup")
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.run()
+
+			if err == nil {
+				t.Fatal("expected nil context error, got nil")
+			}
+
+			if !strings.Contains(err.Error(), "context") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 

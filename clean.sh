@@ -8,7 +8,7 @@ echo "Removing Runstash build artifacts..."
 
 rm -fv ./runstash ./runstash.exe
 
-rm -rfv ./dist ./man
+rm -rfv ./dist ./man ./build
 
 rm -fv \
     ./*.pkg.tar.zst \

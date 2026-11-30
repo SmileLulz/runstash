@@ -1,0 +1,51 @@
+name: runstash
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+maintainer: SmileLulz <SmileLulz@users.noreply.github.com>
+description: A simple CLI for organizing and executing personal scripts
+homepage: https://github.com/SmileLulz/runstash
+license: GPL-3.0-only
+
+contents:
+  # Main executable from the current working tree
+  - src: ./runstash
+    dst: /usr/bin/runstash
+    file_info:
+      mode: 0755
+
+  # Manual pages generated locally
+  - src: ./build/package-assets/man/*.1
+    dst: /usr/share/man/man1/
+    file_info:
+      mode: 0644
+
+  # Bash completion
+  - src: ./build/package-assets/completions/runstash.bash
+    dst: /usr/share/bash-completion/completions/runstash
+    file_info:
+      mode: 0644
+
+  # Zsh completion
+  - src: ./build/package-assets/completions/_runstash
+    dst: /usr/share/zsh/site-functions/_runstash
+    file_info:
+      mode: 0644
+
+  # Fish completion
+  - src: ./build/package-assets/completions/runstash.fish
+    dst: /usr/share/fish/vendor_completions.d/runstash.fish
+    file_info:
+      mode: 0644
+
+  # Project license
+  - src: ./LICENSE
+    dst: /usr/share/licenses/runstash/LICENSE
+    type: license
+
+  # Project README
+  - src: ./README.md
+    dst: /usr/share/doc/runstash/README.md
+    type: doc
+    file_info:
+      mode: 0644

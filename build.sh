@@ -113,6 +113,37 @@ regen_checksums() {
 }
 
 
+# Package assets
+
+prepare_package_assets() {
+    local asset_dir="$ROOT/build/package-assets"
+
+    echo
+    echo "Preparing package assets..."
+
+    rm -rf "$asset_dir"
+
+    mkdir -p \
+        "$asset_dir/man" \
+        "$asset_dir/completions"
+
+    # Generate manual pages.
+    ./runstash man "$asset_dir/man" >/dev/null
+
+    # Generate shell completions.
+    ./runstash completion bash \
+        > "$asset_dir/completions/runstash.bash"
+
+    ./runstash completion zsh \
+        > "$asset_dir/completions/_runstash"
+
+    ./runstash completion fish \
+        > "$asset_dir/completions/runstash.fish"
+
+    echo "Package assets prepared."
+}
+
+
 # Native build
 
 run_go() {
@@ -223,22 +254,28 @@ run_arch() {
     require_command makepkg
 
     if [[ ! -f packaging/arch/PKGBUILD ]]; then
-        echo "Error: packaging/arch/PKGBUILD is not available yet." >&2
+        echo "Error: packaging/arch/PKGBUILD not found." >&2
         exit 1
     fi
 
     mkdir -p dist
 
-    export PKGDEST="$PWD/dist"
+    export PKGDEST="$ROOT/dist"
+
+    echo
+    echo "Building Arch package from working tree..."
 
     makepkg \
-        --dir packaging/arch \
+        --dir "$ROOT/packaging/arch" \
         --syncdeps \
         --cleanbuild \
         --clean \
         "$@"
 
-    regen_checksums dist
+    regen_checksums "$ROOT/dist"
+
+    echo
+    echo "Arch package build complete."
 }
 
 
@@ -248,35 +285,41 @@ run_nfpm() {
     local package_type="$1"
     shift
 
-    if [[ "$(uname -s)" != "Linux" ]]; then
-        echo "Error: Linux packaging is required for .$package_type." >&2
+    if [[ "$OS" != "Linux" ]]; then
+        echo "Error: .$package_type packaging is Linux-only." >&2
         exit 1
     fi
 
     if [[ ! -f packaging/nfpm.yaml ]]; then
-        echo "Error: packaging/nfpm.yaml is not available yet." >&2
+        echo "Error: packaging/nfpm.yaml not found." >&2
         exit 1
     fi
 
-    run_go
+    GOOS=linux \
+    GOARCH="$NATIVE_ARCH" \
+    CGO_ENABLED=0 \
+        run_go
+
+    prepare_package_assets
 
     mkdir -p dist
 
     echo
-    echo "Building .$package_type package for $NFPM_ARCH..."
+    echo "Building .$package_type package for $NFPM_ARCH (v$VERSION)..."
 
     ARCH="$NFPM_ARCH" \
     VERSION="$VERSION" \
-    go run \
-        "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}" \
-        pkg \
-        --packager "$package_type" \
-        --config packaging/nfpm.yaml \
-        --target dist/ \
-        "$@"
+        go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0 pkg \
+            --packager "$package_type" \
+            --config packaging/nfpm.yaml \
+            --target dist/
 
-    regen_checksums dist
+    regen_checksums "$ROOT/dist"
+
+    echo
+    echo ".$package_type package build complete."
 }
+
 
 # Command dispatch
 

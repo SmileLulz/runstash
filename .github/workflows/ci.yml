@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - os: ubuntu-latest
+            test_command: ./test.sh
+
+          - os: macos-latest
+            test_command: ./test.sh
+
+          - os: windows-latest
+            test_command: test.bat
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          files="$(find src -type f -name '*.go' -print0 | xargs -0 gofmt -l)"
+
+          if [[ -n "$files" ]]; then
+            echo "::error::Go files need formatting:"
+            echo "$files"
+            exit 1
+          fi
+
+          echo "Go formatting is clean."
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+      - name: Build native binary
+        if: runner.os != 'Windows'
+        run: ./build.sh go
+
+      - name: Build native binary (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: build.bat go
+
+      - name: Run integration tests
+        if: runner.os != 'Windows'
+        run: ./test.sh
+
+      - name: Run integration tests (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: test.bat

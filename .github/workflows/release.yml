@@ -1,0 +1,431 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  # Verify VERSION against the pushed Git tag
+
+  version:
+    name: Verify version
+
+    runs-on: ubuntu-latest
+
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Verify version
+        id: read
+        shell: bash
+        run: |
+          if [[ ! -f VERSION ]]; then
+            echo "::error::VERSION file is missing."
+            exit 1
+          fi
+
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="${GITHUB_REF_NAME#v}"
+
+          if [[ -z "$version" ]]; then
+            echo "::error::VERSION file is empty."
+            exit 1
+          fi
+
+          if [[ "$version" != "$tag" ]]; then
+            echo "::error::VERSION ($version) does not match tag ($tag)."
+            exit 1
+          fi
+
+          echo "Verified version: $version"
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+
+  # Build all static binaries
+
+  binaries:
+    name: Cross-compile binaries
+
+    needs: version
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build static binaries
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: ./build.sh cross
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: binaries
+          path: |
+            dist/runstash-*-linux-amd64
+            dist/runstash-*-linux-arm64
+            dist/runstash-*-linux-arm
+            dist/runstash-*-linux-riscv64
+            dist/runstash-*-darwin-amd64
+            dist/runstash-*-darwin-arm64
+            dist/runstash-*-windows-amd64.exe
+            dist/runstash-*-windows-arm64.exe
+            dist/runstash-*-android-arm64
+          if-no-files-found: error
+
+
+  # Build Debian packages
+
+  deb:
+    name: DEB (${{ matrix.goarch }})
+
+    needs: version
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - goarch: amd64
+            nfpm_arch: amd64
+
+          - goarch: arm64
+            nfpm_arch: arm64
+
+          - goarch: riscv64
+            nfpm_arch: riscv64
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build binary
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: ./build.sh go
+
+      - name: Generate package assets
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          mkdir -p \
+            build/package-assets/man \
+            build/package-assets/completions \
+            dist
+
+          LDFLAGS="-s -w"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.Version=$VERSION"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.Commit=$COMMIT"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.BuildDate=$BUILD_DATE"
+
+          # Use a native host executable through go run.
+          # Do not attempt to execute the cross-compiled binary.
+          go run -ldflags "$LDFLAGS" ./src man \
+            build/package-assets/man
+
+          go run -ldflags "$LDFLAGS" ./src completion bash \
+            > build/package-assets/completions/runstash.bash
+
+          go run -ldflags "$LDFLAGS" ./src completion zsh \
+            > build/package-assets/completions/_runstash
+
+          go run -ldflags "$LDFLAGS" ./src completion fish \
+            > build/package-assets/completions/runstash.fish
+
+      - name: Build DEB package
+        env:
+          ARCH: ${{ matrix.nfpm_arch }}
+          VERSION: ${{ needs.version.outputs.version }}
+          GOTOOLCHAIN: auto
+        run: |
+          go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0 pkg \
+            --packager deb \
+            --config packaging/nfpm.yaml \
+            --target dist/
+
+      - name: Upload DEB package
+        uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.goarch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+
+  # Build RPM packages
+
+  rpm:
+    name: RPM (${{ matrix.goarch }})
+
+    needs: version
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - goarch: amd64
+            nfpm_arch: amd64
+
+          - goarch: arm64
+            nfpm_arch: arm64
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build binary
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: ./build.sh go
+
+      - name: Generate package assets
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          mkdir -p \
+            build/package-assets/man \
+            build/package-assets/completions \
+            dist
+
+          LDFLAGS="-s -w"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.Version=$VERSION"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.Commit=$COMMIT"
+          LDFLAGS+=" -X github.com/SmileLulz/runstash/src/cmd.BuildDate=$BUILD_DATE"
+
+          go run -ldflags "$LDFLAGS" ./src man \
+            build/package-assets/man
+
+          go run -ldflags "$LDFLAGS" ./src completion bash \
+            > build/package-assets/completions/runstash.bash
+
+          go run -ldflags "$LDFLAGS" ./src completion zsh \
+            > build/package-assets/completions/_runstash
+
+          go run -ldflags "$LDFLAGS" ./src completion fish \
+            > build/package-assets/completions/runstash.fish
+
+      - name: Build RPM package
+        env:
+          ARCH: ${{ matrix.nfpm_arch }}
+          VERSION: ${{ needs.version.outputs.version }}
+          GOTOOLCHAIN: auto
+        run: |
+          go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0 pkg \
+            --packager rpm \
+            --config packaging/nfpm.yaml \
+            --target dist/
+
+      - name: Upload RPM package
+        uses: actions/upload-artifact@v7
+        with:
+          name: rpm-${{ matrix.goarch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+
+  # Build Arch Linux package (x86_64)
+
+  arch-x86_64:
+    name: Arch package (x86_64)
+
+    needs: version
+
+    runs-on: ubuntu-latest
+
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          path: src
+
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm go git sudo
+
+      - name: Create non-root builder
+        run: |
+          useradd -m builder
+
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+
+          chown -R builder:builder "$GITHUB_WORKSPACE/src"
+
+      - name: Build Arch package
+        run: |
+          su builder -c \
+            "cd \"$GITHUB_WORKSPACE/src\" && ./build.sh arch"
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v7
+        with:
+          name: arch-x86_64
+          path: src/dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+
+  # Build Arch Linux ARM package (aarch64)
+
+  arch-aarch64:
+    name: Arch package (aarch64)
+
+    needs: version
+
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          path: src
+
+      - name: Build in Arch Linux ARM container
+        run: |
+          docker run --rm \
+            --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE/src:/build" \
+            -w /build \
+            menci/archlinuxarm:base-devel \
+            bash -c '
+              set -e
+
+              pacman -Syu --noconfirm --needed --disable-sandbox
+              pacman -S --noconfirm --needed --disable-sandbox go git sudo
+
+              useradd -m builder || true
+
+              echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+              chown -R builder:builder /build
+
+              su builder -c "cd /build && ./build.sh arch"
+            '
+
+      - name: Restore workspace ownership
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" src
+
+      - name: Upload Arch ARM package
+        uses: actions/upload-artifact@v7
+        with:
+          name: arch-aarch64
+          path: src/dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+
+  # Collect artifacts and publish GitHub Release
+
+  release:
+    name: Publish GitHub Release
+
+    needs:
+      - version
+      - binaries
+      - deb
+      - rpm
+      - arch-x86_64
+      - arch-aarch64
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Flatten artifacts and generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p release
+
+          while IFS= read -r -d '' file; do
+            cp "$file" release/
+          done < <(find artifacts -type f -print0)
+
+          cd release
+
+          if ! compgen -G '*' >/dev/null; then
+            echo "::error::No release artifacts were downloaded."
+            exit 1
+          fi
+
+          sha256sum * > checksums.txt
+
+          echo
+          echo "Release artifacts:"
+          ls -lh
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: release/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

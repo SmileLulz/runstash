@@ -1,0 +1,150 @@
+# Maintainer: SmileLulz <SmileLulz@users.noreply.github.com>
+
+# Local PKGBUILD: builds from the current project working tree.
+
+_pkgbuild_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+_project_root="$(realpath "$_pkgbuild_dir/../..")"
+
+pkgname=runstash
+pkgver="$(tr -d '[:space:]' < "$_project_root/VERSION" 2>/dev/null || true)"
+pkgrel=1
+
+pkgdesc="A simple CLI for organizing and executing personal scripts"
+url="https://github.com/SmileLulz/runstash"
+
+arch=('x86_64' 'aarch64' 'armv7h' 'riscv64')
+
+options=(!lto !debug)
+
+license=('GPL-3.0-only')
+
+depends=()
+makedepends=('go' 'git')
+
+optdepends=(
+    'bash-completion: Bash shell completion'
+    'zsh: Zsh shell completion'
+    'fish: Fish shell completion'
+)
+
+source=()
+sha256sums=()
+
+prepare() {
+    local build_root="$srcdir/$pkgname"
+    local item
+
+    if [[ -z "$pkgver" ]]; then
+        printf 'Error: VERSION is missing or empty.\n' >&2
+        return 1
+    fi
+
+    if [[ ! -f "$_project_root/go.mod" ]]; then
+        printf 'Error: go.mod not found in %s\n' "$_project_root" >&2
+        return 1
+    fi
+
+    rm -rf -- "$build_root"
+    mkdir -p "$build_root"
+
+    # Copy only the files required to build and package Runstash.
+    for item in VERSION go.mod go.sum src README.md LICENSE; do
+        if [[ -e "$_project_root/$item" ]]; then
+            cp -a "$_project_root/$item" "$build_root/"
+        fi
+    done
+
+    cd "$build_root"
+
+    export GOTOOLCHAIN=local
+
+    if [[ ! -f go.sum ]]; then
+        go mod tidy
+    fi
+
+    go mod download
+}
+
+build() {
+    cd "$srcdir/$pkgname"
+
+    export GOTOOLCHAIN=local
+    export CGO_ENABLED=0
+
+    local commit="unknown"
+    local build_date
+
+    commit="$(git -C "$_project_root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    local ldflags
+    ldflags="-s -w"
+    ldflags+=" -X github.com/SmileLulz/runstash/src/cmd.Version=$pkgver"
+    ldflags+=" -X github.com/SmileLulz/runstash/src/cmd.Commit=$commit"
+    ldflags+=" -X github.com/SmileLulz/runstash/src/cmd.BuildDate=$build_date"
+
+    go build \
+        -trimpath \
+        -buildvcs=false \
+        -ldflags "$ldflags" \
+        -o runstash \
+        ./src
+
+    mkdir -p man
+
+    ./runstash man man >/dev/null
+
+    mkdir -p completions
+
+    ./runstash completion bash > completions/runstash.bash
+    ./runstash completion zsh > completions/_runstash
+    ./runstash completion fish > completions/runstash.fish
+}
+
+check() {
+    cd "$srcdir/$pkgname"
+
+    export GOTOOLCHAIN=local
+
+    go test ./...
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+
+    # Main executable
+    install -Dm755 \
+        runstash \
+        "$pkgdir/usr/bin/runstash"
+
+    # Manual pages.
+    if compgen -G "man/*.1" >/dev/null; then
+        install -Dm644 \
+            -t "$pkgdir/usr/share/man/man1" \
+            man/*.1
+    fi
+
+    # Bash completion
+    install -Dm644 \
+        completions/runstash.bash \
+        "$pkgdir/usr/share/bash-completion/completions/runstash"
+
+    # Zsh completion
+    install -Dm644 \
+        completions/_runstash \
+        "$pkgdir/usr/share/zsh/site-functions/_runstash"
+
+    # Fish completion
+    install -Dm644 \
+        completions/runstash.fish \
+        "$pkgdir/usr/share/fish/vendor_completions.d/runstash.fish"
+
+    # License and documentation
+    install -Dm644 \
+        LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+    install -Dm644 \
+        README.md \
+        "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

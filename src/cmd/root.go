@@ -44,6 +44,7 @@ Examples:
 	root.AddCommand(
 		newVersionCommand(),
 		newManCommand(root),
+		newCompletionCommand(root),
 	)
 
 	return root
